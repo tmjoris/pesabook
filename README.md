@@ -229,8 +229,10 @@ sender may have spent the money in between. A spec covers exactly that.
 
 ## Trying it without cloning anything
 
-The API is deployed, and Swagger UI at `/docs` lists every endpoint with its
-schema and a button that actually sends the request.
+The API is deployed at https://pesabook.onrender.com, and Swagger UI at
+`/docs` lists every endpoint with its schema and a button that actually sends
+the request. If that address no longer answers, the same service also runs at
+https://pesabook-i58j.onrender.com, on the same database.
 
 Two things to know before you click. The free instance sleeps after fifteen
 minutes, so the first request takes roughly fifty seconds while the container
@@ -242,6 +244,8 @@ The shortest path to seeing the point of the project:
 
 ```
 BASE=https://pesabook.onrender.com
+# if that one no longer answers:
+# BASE=https://pesabook-i58j.onrender.com
 
 # open two accounts
 ALICE=$(curl -s -X POST $BASE/v1/accounts -H 'Content-Type: application/json' \
