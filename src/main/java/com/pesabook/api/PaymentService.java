@@ -2,12 +2,14 @@ package com.pesabook.api;
 
 import com.pesabook.api.dto.DecisionRequest;
 import com.pesabook.api.dto.LedgerEntryResponse;
+import com.pesabook.api.dto.ReviewQueueResponse;
 import com.pesabook.api.dto.StatementResponse;
 import com.pesabook.api.dto.TransferRequest;
 import com.pesabook.api.dto.TransferResponse;
 import com.pesabook.ledger.Account;
 import com.pesabook.ledger.LedgerEntry;
 import com.pesabook.ledger.LedgerService;
+import com.pesabook.ledger.QueueCursor;
 import com.pesabook.ledger.Transfer;
 import com.pesabook.ledger.TransferStatus;
 import com.pesabook.risk.RiskAssessment;
@@ -82,10 +84,14 @@ public class PaymentService {
     }
 
     @Transactional(readOnly = true)
-    public List<TransferResponse> awaitingReview() {
-        return ledger.awaitingReview().stream()
-                .map(t -> TransferResponse.of(t, null))
-                .toList();
+    public ReviewQueueResponse awaitingReview(QueueCursor after, int limit) {
+        // One extra row says whether another page exists without a count query.
+        List<Transfer> rows = ledger.awaitingReview(after, limit + 1);
+        boolean more = rows.size() > limit;
+        List<Transfer> page = more ? rows.subList(0, limit) : rows;
+        String next = more ? QueueCursor.after(page.get(page.size() - 1)).encode() : null;
+        return new ReviewQueueResponse(
+                page.stream().map(t -> TransferResponse.of(t, null)).toList(), next);
     }
 
     /**

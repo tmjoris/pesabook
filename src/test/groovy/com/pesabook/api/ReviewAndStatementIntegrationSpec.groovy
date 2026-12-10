@@ -5,6 +5,7 @@ import com.pesabook.api.dto.TransferRequest
 import com.pesabook.ledger.Account
 import com.pesabook.ledger.LedgerException
 import com.pesabook.ledger.LedgerService
+import com.pesabook.ledger.QueueCursor
 import com.pesabook.ledger.TransferStatus
 import com.pesabook.risk.RiskDecision
 import com.pesabook.support.ContainerSpec
@@ -104,11 +105,38 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         def held = payments.transfer(heldTransfer(alice, bob))
 
         when:
-        def queue = payments.awaitingReview()
+        def queue = payments.awaitingReview(null, 100).items()
 
         then:
         queue*.id().contains(held.id())
         queue.every { it.status() == TransferStatus.HELD_FOR_REVIEW.name() }
+    }
+
+    def "walking the queue by cursor sees every held transfer once, newest first"() {
+        given: "five held transfers, each from its own sender so velocity does not block any"
+        def held = (1..5).collect {
+            payments.transfer(heldTransfer(funded('alice', 5_000_000), account('bob'))).id()
+        }
+
+        when: "the whole queue is read two at a time"
+        def seen = []
+        def cursor = null
+        def pages = 0
+        while (true) {
+            def page = payments.awaitingReview(cursor, 2)
+            seen.addAll(page.items()*.id())
+            pages++
+            if (page.nextCursor() == null) break
+            cursor = QueueCursor.decode(page.nextCursor())
+        }
+
+        then: "nothing is repeated or skipped"
+        seen.size() == seen.toSet().size()
+        seen.containsAll(held)
+
+        and: "the newest is first"
+        seen.findAll { it in held } == held.reverse()
+        pages == Math.ceil(seen.size() / 2) as int
     }
 
     def "approving a held transfer posts the entries that were withheld"() {

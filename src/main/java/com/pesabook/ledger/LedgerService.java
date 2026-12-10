@@ -225,8 +225,11 @@ public class LedgerService {
     }
 
     @Transactional(readOnly = true)
-    public List<Transfer> awaitingReview() {
-        return transfers.findByStatusOrderByCreatedAtDesc(TransferStatus.HELD_FOR_REVIEW);
+    public List<Transfer> awaitingReview(QueueCursor after, int limit) {
+        var page = org.springframework.data.domain.PageRequest.of(0, limit);
+        return after == null
+                ? transfers.firstPage(TransferStatus.HELD_FOR_REVIEW, page)
+                : transfers.pageAfter(TransferStatus.HELD_FOR_REVIEW, after.createdAt(), after.id(), page);
     }
 
     /**

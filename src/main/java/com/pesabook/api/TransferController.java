@@ -3,10 +3,12 @@ package com.pesabook.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.pesabook.api.dto.DecisionRequest;
+import com.pesabook.api.dto.ReviewQueueResponse;
 import com.pesabook.api.dto.TransferRequest;
 import com.pesabook.api.dto.TransferResponse;
 import com.pesabook.idempotency.IdempotencyService;
 import com.pesabook.idempotency.IdempotentOutcome;
+import com.pesabook.ledger.QueueCursor;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +23,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -96,15 +97,23 @@ public class TransferController {
 
     /**
      * The review queue. Everything the risk check held rather than refused
-     * outright, waiting for someone to decide.
+     * outright, waiting for someone to decide, newest first and a page at a
+     * time. Pass the previous page's nextCursor as cursor to get the next one.
      */
     @GetMapping(params = "status")
-    public ResponseEntity<List<TransferResponse>> byStatus(@RequestParam String status) {
+    public ResponseEntity<ReviewQueueResponse> byStatus(
+            @RequestParam String status,
+            @RequestParam(defaultValue = "50") int limit,
+            @RequestParam(required = false) String cursor) {
         if (!"HELD_FOR_REVIEW".equals(status)) {
             throw new IllegalArgumentException(
                     "Only HELD_FOR_REVIEW can be listed, asked for " + status);
         }
-        return ResponseEntity.ok(payments.awaitingReview());
+        if (limit < 1 || limit > 100) {
+            throw new IllegalArgumentException("limit must be between 1 and 100");
+        }
+        QueueCursor after = cursor == null ? null : QueueCursor.decode(cursor);
+        return ResponseEntity.ok(payments.awaitingReview(after, limit));
     }
 
     /**
