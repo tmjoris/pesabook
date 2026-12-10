@@ -47,6 +47,19 @@ class SecurityIntegrationSpec extends ContainerSpec {
         call(HttpMethod.GET, "/v1/accounts/${UUID.randomUUID()}", 'not.a.jwt').statusCode.value() == 401
     }
 
+    def "an unknown path with a good token is still a 404"() {
+        expect:
+        call(HttpMethod.GET, '/v1/nothing-here', tokens.issue('client', [Scopes.READ])).statusCode.value() == 404
+    }
+
+    def "health and the API docs need no token"() {
+        expect:
+        call(HttpMethod.GET, path, null).statusCode.value() == 200
+
+        where:
+        path << ['/actuator/health', '/v3/api-docs']
+    }
+
     def "each endpoint needs its own scope"() {
         given:
         def token = tokens.issue('client', scopes)

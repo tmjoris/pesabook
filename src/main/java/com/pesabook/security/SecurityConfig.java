@@ -62,6 +62,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**", "/docs/**", "/swagger-ui/**",
                                 "/v3/api-docs/**").permitAll()
+                        // Spring Boot forwards errors here. Guarding it would turn
+                        // a 404 or 500 into a 401 or 403 and hide the real answer.
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/v1/demo/tokens").permitAll()
                         // Deciding on held money and undoing settled money are
                         // the reviewer's calls, not the sender's.
