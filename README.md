@@ -311,8 +311,8 @@ scopes they ask for. A real deployment turns it off and takes tokens from its
 identity provider.
 
 Two things to know before you click. The free instance sleeps after fifteen
-minutes, so the first request takes roughly fifty seconds while the container
-starts, and the database wakes alongside it. A request that appears to hang is
+minutes, so the first request takes about a minute and a half while the
+container starts on a fraction of a CPU, and the database wakes alongside it. A request that appears to hang is
 almost always this. Second, the data is public and anyone can write to it, so
 treat it as a sandbox rather than evidence of anything.
 
