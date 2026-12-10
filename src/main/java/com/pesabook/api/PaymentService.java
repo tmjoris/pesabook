@@ -6,6 +6,7 @@ import com.pesabook.api.dto.ReviewQueueResponse;
 import com.pesabook.api.dto.StatementResponse;
 import com.pesabook.api.dto.TransferRequest;
 import com.pesabook.api.dto.TransferResponse;
+import com.pesabook.events.Outbox;
 import com.pesabook.ledger.Account;
 import com.pesabook.ledger.LedgerEntry;
 import com.pesabook.ledger.LedgerService;
@@ -35,10 +36,12 @@ public class PaymentService {
 
     private final RiskEngine riskEngine;
     private final LedgerService ledger;
+    private final Outbox outbox;
 
-    public PaymentService(RiskEngine riskEngine, LedgerService ledger) {
+    public PaymentService(RiskEngine riskEngine, LedgerService ledger, Outbox outbox) {
         this.riskEngine = riskEngine;
         this.ledger = ledger;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -62,6 +65,7 @@ public class PaymentService {
                     request.amountMinor(), request.currency(),
                     status, assessment.decision());
 
+            outbox.record(held);
             return TransferResponse.of(held, assessment);
         }
 
@@ -69,12 +73,14 @@ public class PaymentService {
                 request.sourceAccount(), request.targetAccount(),
                 request.amountMinor(), request.currency(), RiskDecision.ALLOW);
 
+        outbox.record(posted);
         return TransferResponse.of(posted, assessment);
     }
 
     @Transactional
     public TransferResponse reverse(UUID transferId) {
         Transfer reversal = ledger.reverse(transferId);
+        outbox.record(reversal);
         return TransferResponse.of(reversal, null);
     }
 
@@ -106,6 +112,7 @@ public class PaymentService {
         Transfer resolved = decision.isApproval()
                 ? ledger.release(transferId, decision.reason(), reviewer)
                 : ledger.refuse(transferId, decision.reason(), reviewer);
+        outbox.record(resolved);
         return TransferResponse.of(resolved, null);
     }
 
@@ -136,6 +143,7 @@ public class PaymentService {
     @Transactional
     public TransferResponse fund(UUID accountId, long amountMinor, String currency) {
         Transfer funded = ledger.fundFromExternal(accountId, amountMinor, currency);
+        outbox.record(funded);
         return TransferResponse.of(funded, null);
     }
 }
