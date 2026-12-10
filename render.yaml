@@ -21,6 +21,11 @@ services:
         sync: false
       - key: REDIS_PORT
         sync: false
+      # The public sandbox hands out tokens through POST /v1/demo/tokens.
+      - key: DEMO_TOKENS
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
 
   - type: keyvalue
     name: pesabook-cache
