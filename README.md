@@ -6,7 +6,8 @@ A payments service that can be retried safely, keeps a ledger that can be
 audited, undoes a mistake without pretending it never happened, and decides
 whether a payment looks wrong before the money moves.
 
-Java 21, Spring Boot 3.3, PostgreSQL, Redis, Flyway, Spock, Testcontainers.
+Java 21, Spring Boot 3.3, Spring Security (JWT bearer tokens), PostgreSQL, Redis,
+Kafka, Flyway, Spock, Testcontainers.
 
 ## The problem
 
@@ -153,6 +154,70 @@ The different body case is refused rather than served the old answer because it
 is a client bug, not a retry. Quietly replaying would tell a caller that the
 amount they last sent had moved, when the amount they first sent had moved.
 
+### Who can call what
+
+Every `/v1` call needs a bearer token, a JWT signed with HS256, and each
+endpoint needs a scope:
+
+| Scope | Allows |
+| --- | --- |
+| `payments:read` | reading accounts, statements and transfers |
+| `payments:write` | opening and funding accounts, sending transfers |
+| `payments:review` | the review queue, approving or refusing a held transfer, reversals |
+
+Sending money and approving it are separate scopes on purpose, so the client
+that sends payments cannot also wave its own held payments through. A missing
+or bad token gets `401`, a token without the scope gets `403`, both in the same
+error shape as everything else.
+
+The reviewer on a decision comes from the token's subject, never from the
+request body, and is stored on the transfer as `reviewed_by`. Nobody can record
+a decision in someone else's name.
+
+The caller is also part of the idempotency fingerprint. If a second client
+happens to send a key the first one already used, it gets `422` rather than the
+first client's stored response, which would otherwise leak one client's payment
+to another.
+
+Tokens are checked against a shared secret, with a fixed issuer and audience.
+Behind a real identity provider such as Entra ID or Keycloak the decoder would
+be built from the provider's published keys instead, and nothing else changes,
+because the rules only look at scopes and the subject.
+
+### Rate limiting
+
+Each client may make 120 requests a minute, counted per token subject in Redis
+so every instance shares one count. Past the limit the answer is `429` with
+`Retry-After`. The count and its expiry are set in one Lua script, because
+`INCR` followed by `EXPIRE` as two calls leaves a gap where a crash keeps the
+key forever and that client is then limited forever.
+
+Like the idempotency gate, the limiter fails open: if Redis is unreachable,
+requests go through. Losing protection against a noisy client for a while is
+better than turning a cache outage into a payments outage.
+
+### Events
+
+Every time a transfer lands in a state (posted, held, blocked, refused,
+reversed), an event is written to an `outbox_event` table **in the same
+transaction** as the transfer. A relay then sends unsent events to the Kafka
+topic `pesabook.transfers` in batches, and marks them sent only once Kafka has
+acknowledged the whole batch.
+
+Writing to Kafka straight from the request would go wrong one of two ways:
+publish an event for a transfer that then rolled back, or commit a transfer
+whose event was never sent. The outbox closes both gaps.
+
+The record key is the transfer id, so every event for one transfer goes to the
+same partition and is read in order: `transfer.held_for_review` before the
+`transfer.posted` that follows an approval. The relay takes its batch with
+`FOR UPDATE SKIP LOCKED`, so several instances can run it without sending the
+same rows twice. Delivery is at least once, so each record carries an
+`event-id` header a consumer can use to drop a repeat.
+
+The relay is off unless `OUTBOX_RELAY_ENABLED=true`. Without a broker the
+service still runs and events wait in the table.
+
 ### The ledger
 
 Entries are append only. `LedgerEntry` has no setter and nothing in the
@@ -205,23 +270,30 @@ one of the more useful things in a history.
 
 ## The API
 
-| Method | Path | Idempotent | Purpose |
-| --- | --- | --- | --- |
-| POST | `/v1/accounts` | no | open an account |
-| GET | `/v1/accounts/{id}` | | the account and its balance |
-| POST | `/v1/accounts/{id}/funding` | yes | bring money in from outside the ledger |
-| GET | `/v1/accounts/{id}/statement` | | every entry with a running balance |
-| POST | `/v1/transfers` | yes | send money |
-| GET | `/v1/transfers/{id}` | | one transfer and its status |
-| GET | `/v1/transfers?status=HELD_FOR_REVIEW` | | the review queue |
-| POST | `/v1/transfers/{id}/decision` | yes | approve or refuse a held transfer |
-| POST | `/v1/transfers/{id}/reversals` | yes | undo a posted transfer |
-| GET | `/actuator/health` | | liveness and readiness |
-| GET | `/docs` | | Swagger UI, every endpoint with a send button |
+| Method | Path | Scope | Idempotent | Purpose |
+| --- | --- | --- | --- | --- |
+| POST | `/v1/accounts` | write | no | open an account |
+| GET | `/v1/accounts/{id}` | read | | the account and its balance |
+| POST | `/v1/accounts/{id}/funding` | write | yes | bring money in from outside the ledger |
+| GET | `/v1/accounts/{id}/statement` | read | | every entry with a running balance |
+| POST | `/v1/transfers` | write | yes | send money |
+| GET | `/v1/transfers/{id}` | read | | one transfer and its status |
+| GET | `/v1/transfers?status=HELD_FOR_REVIEW&limit=50&cursor=` | review | | the review queue, a page at a time |
+| POST | `/v1/transfers/{id}/decision` | review | yes | approve or refuse a held transfer |
+| POST | `/v1/transfers/{id}/reversals` | review | yes | undo a posted transfer |
+| POST | `/v1/demo/tokens` | none | | sandbox only: get a token with chosen scopes |
+| GET | `/actuator/health` | none | | liveness and readiness |
+| GET | `/docs` | none | | Swagger UI, with an Authorize button for the token |
 
 The statement endpoint is what makes the append only ledger useful to a person
 rather than only to the code. Its closing balance is computed by summing the
 same entries the account balance is summed from, so the two cannot disagree.
+
+The review queue comes back a page at a time, newest first, with a
+`nextCursor` to pass as `cursor` for the next page. The cursor is the last
+row's `(created_at, id)`, and the next page seeks past it on an index rather
+than skipping an offset, so page 200 costs the same as page 1 and a transfer
+leaving the queue between pages cannot push a row onto the wrong page.
 
 Approving a held transfer rechecks the funds rather than trusting the check from
 when the hold was placed. Time passes while something sits in a queue, and the
@@ -233,6 +305,10 @@ The API is deployed at https://pesabook.onrender.com, and Swagger UI at
 `/docs` lists every endpoint with its schema and a button that actually sends
 the request. If that address no longer answers, the same service also runs at
 https://pesabook-i58j.onrender.com, on the same database.
+
+The sandbox has `POST /v1/demo/tokens`, which hands anyone a token with the
+scopes they ask for. A real deployment turns it off and takes tokens from its
+identity provider.
 
 Two things to know before you click. The free instance sleeps after fifteen
 minutes, so the first request takes roughly fifty seconds while the container
@@ -247,32 +323,37 @@ BASE=https://pesabook.onrender.com
 # if that one no longer answers:
 # BASE=https://pesabook-i58j.onrender.com
 
+# a token that can read and send
+TOKEN=$(curl -s -X POST $BASE/v1/demo/tokens -H 'Content-Type: application/json' \
+  -d '{"subject":"you","scopes":["payments:read","payments:write"]}' | jq -r .accessToken)
+AUTH="Authorization: Bearer $TOKEN"
+
 # open two accounts
-ALICE=$(curl -s -X POST $BASE/v1/accounts -H 'Content-Type: application/json' \
+ALICE=$(curl -s -X POST $BASE/v1/accounts -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"reference":"alice-'$RANDOM'","currency":"KES"}' | jq -r .id)
-BOB=$(curl -s -X POST $BASE/v1/accounts -H 'Content-Type: application/json' \
+BOB=$(curl -s -X POST $BASE/v1/accounts -H "$AUTH" -H 'Content-Type: application/json' \
   -d '{"reference":"bob-'$RANDOM'","currency":"KES"}' | jq -r .id)
 
 # put money into the first one
-curl -s -X POST $BASE/v1/accounts/$ALICE/funding \
+curl -s -X POST $BASE/v1/accounts/$ALICE/funding -H "$AUTH" \
   -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
   -d '{"amountMinor":100000,"currency":"KES"}' > /dev/null
 
 # send a payment, keeping the key
 KEY=$(uuidgen)
-curl -s -X POST $BASE/v1/transfers -H 'Content-Type: application/json' \
+curl -s -X POST $BASE/v1/transfers -H "$AUTH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $KEY" \
   -d "{\"sourceAccount\":\"$ALICE\",\"targetAccount\":\"$BOB\",\"amountMinor\":2500,\"currency\":\"KES\"}" \
   -D - -o /dev/null | grep -i idempotent-replay
 
 # send the very same request again
-curl -s -X POST $BASE/v1/transfers -H 'Content-Type: application/json' \
+curl -s -X POST $BASE/v1/transfers -H "$AUTH" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $KEY" \
   -d "{\"sourceAccount\":\"$ALICE\",\"targetAccount\":\"$BOB\",\"amountMinor\":2500,\"currency\":\"KES\"}" \
   -D - -o /dev/null | grep -i idempotent-replay
 
 # 97500, not 95000
-curl -s $BASE/v1/accounts/$ALICE | jq .balanceMinor
+curl -s $BASE/v1/accounts/$ALICE -H "$AUTH" | jq .balanceMinor
 ```
 
 The header reads `Idempotent-Replay: false` the first time and `true` the
@@ -289,23 +370,19 @@ is the append only ledger rather than a summary of one.
 docker compose up --build
 ```
 
-Then:
+That starts PostgreSQL, Redis, Kafka and the service, with the sandbox token
+endpoint and the event relay switched on. The walkthrough above works as is
+with `BASE=http://localhost:8080`. To watch the events arrive while you run it:
 
 ```
-# open two accounts
-curl -X POST localhost:8080/v1/accounts \
-  -H 'Content-Type: application/json' \
-  -d '{"reference":"alice","currency":"KES"}'
-
-# send money, and note the key
-curl -X POST localhost:8080/v1/transfers \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: 4f1d8c2a-1e0b-4a9c-9f3e-2b6d5a7c8e10' \
-  -d '{"sourceAccount":"...","targetAccount":"...","amountMinor":250000,"currency":"KES"}'
-
-# send it again with the same key and watch the header
-#   Idempotent-Replay: true, and the balance does not move
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic pesabook.transfers \
+  --from-beginning --property print.key=true
 ```
+
+`scripts/smoke.sh` runs the same walkthrough against the compose stack and
+checks every answer, including a 429 from the rate limiter and the events on
+Kafka. CI runs it on every push.
 
 ## Tests
 
@@ -327,16 +404,18 @@ the balance moved once, and that the ledger still sums to zero.
 
 ## Known gaps
 
-There is no authentication. Every endpoint is open, which is fine for something
-demonstrating ledger and idempotency behaviour and would not be fine anywhere
-else. In particular the decision endpoint should know which reviewer made a
-call, and right now it only records their reason.
+Tokens are checked against a shared HS256 secret rather than an identity
+provider's published keys. That is one bean to swap, but it is not done.
 
-Idempotency records are never pruned. Stripe expires keys after 24 hours; this
-keeps them forever, so the table grows without bound.
+Idempotency records and sent outbox events are never pruned. Stripe expires
+keys after 24 hours; this keeps both forever, so the tables grow without bound.
 
-The review queue is unpaginated and unfiltered beyond status. That is fine for a
-queue of tens and wrong for a queue of thousands.
+The rate limiter is a fixed window, so a client can send up to twice its limit
+across the boundary between two minutes. A sliding window or token bucket would
+smooth that out at the cost of a little more Redis work per request.
+
+Nothing consumes the Kafka events yet beyond the specs and the console
+consumer. A notifier or a reconciliation job is the obvious first one.
 
 Redis holds a short lived in flight marker for each key, taken before the
 database is touched, so a retry arriving mid flight is turned away without
@@ -352,9 +431,10 @@ The risk thresholds are reasoned rather than fitted. They are configurable
 because the right values depend on the corridor and cannot be derived from
 first principles, and nothing here has been tuned against real fraud data.
 
-The deployed instance has no authentication and its data is public. That is
-fine for something demonstrating ledger and idempotency behaviour and would not
-be fine anywhere else.## Sources
+The deployed instance hands out tokens to anyone, so its data is effectively
+public. That is fine for a sandbox and would not be fine anywhere else.
+
+## Sources
 
 - 2024 FinAccess Household Survey, Central Bank of Kenya, KNBS and FSD Kenya, sections 4.5 and 4.6: https://www.centralbank.go.ke/wp-content/uploads/2024/12/2024-FINACCESS-HOUSEHOLD-SURVEY-MAIN-REPORT.pdf
 - Central Bank of Kenya mobile payments statistics: https://www.centralbank.go.ke/national-payments-system/mobile-payments/
