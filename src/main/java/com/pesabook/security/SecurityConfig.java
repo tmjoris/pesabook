@@ -3,6 +3,8 @@ package com.pesabook.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.pesabook.api.ApiError;
+import com.pesabook.ratelimit.RateLimitFilter;
+import com.pesabook.ratelimit.RateLimiter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +26,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
@@ -50,7 +53,7 @@ public class SecurityConfig {
     private static final Logger log = LoggerFactory.getLogger(SecurityConfig.class);
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http, ObjectMapper json) throws Exception {
+    SecurityFilterChain api(HttpSecurity http, ObjectMapper json, RateLimiter limiter) throws Exception {
         var bearer = new BearerTokenAuthenticationEntryPoint();
         http
                 // A stateless API with no cookies has no session for CSRF to ride on.
@@ -78,7 +81,8 @@ public class SecurityConfig {
                         })
                         .accessDeniedHandler((request, response, e) ->
                                 write(json, response, 403, ApiError.of("forbidden",
-                                        "This token does not carry the scope this endpoint needs"))));
+                                        "This token does not carry the scope this endpoint needs"))))
+                .addFilterAfter(new RateLimitFilter(limiter, json), BearerTokenAuthenticationFilter.class);
         return http.build();
     }
 
