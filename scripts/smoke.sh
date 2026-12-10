@@ -12,6 +12,13 @@ token() {
     -d "{\"subject\":\"$1\",\"scopes\":$2}" | jq -r .accessToken
 }
 
+# The service has no compose healthcheck, so wait for it here.
+for _ in $(seq 1 90); do
+  curl -sf "$BASE/actuator/health" > /dev/null && break
+  sleep 2
+done
+curl -sf "$BASE/actuator/health" > /dev/null || fail "service never became healthy"
+
 echo "1. no token is refused"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/v1/accounts/$(uuidgen)")
 [ "$code" = 401 ] || fail "expected 401 without a token, got $code"
