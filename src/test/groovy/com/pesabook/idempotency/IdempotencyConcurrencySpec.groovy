@@ -4,6 +4,8 @@ import com.pesabook.api.dto.TransferRequest
 import com.pesabook.ledger.Account
 import com.pesabook.ledger.LedgerService
 import com.pesabook.ledger.TransferRepository
+import com.pesabook.security.Scopes
+import com.pesabook.security.TokenIssuer
 import com.pesabook.risk.RiskDecision
 import com.pesabook.support.ContainerSpec
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -48,6 +50,9 @@ class IdempotencyConcurrencySpec extends ContainerSpec {
     @Autowired
     ObjectMapper objectMapper
 
+    @Autowired
+    TokenIssuer tokens
+
     private Account account(String reference) {
         ledger.openAccount(reference + '-' + UUID.randomUUID(), 'KES')
     }
@@ -58,11 +63,17 @@ class IdempotencyConcurrencySpec extends ContainerSpec {
         target
     }
 
-    private static HttpEntity<String> request(String body, String key) {
-        def headers = new HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_JSON
+    private HttpEntity<String> request(String body, String key) {
+        def headers = authorised()
         headers.set('Idempotency-Key', key)
         new HttpEntity<>(body, headers)
+    }
+
+    private HttpHeaders authorised() {
+        def headers = new HttpHeaders()
+        headers.contentType = MediaType.APPLICATION_JSON
+        headers.setBearerAuth(tokens.issue('spec-client', Scopes.ALL))
+        headers
     }
 
     def "twenty concurrent retries of one key move the money once"() {
@@ -167,8 +178,7 @@ class IdempotencyConcurrencySpec extends ContainerSpec {
         given:
         def alice = funded('alice', 10_000)
         def bob = account('bob')
-        def headers = new HttpHeaders()
-        headers.contentType = MediaType.APPLICATION_JSON
+        def headers = authorised()
         def body = objectMapper.writeValueAsString(
                 new TransferRequest(alice.id, bob.id, 500, 'KES'))
 
