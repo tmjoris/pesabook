@@ -50,9 +50,12 @@ public class TransferController {
     @PostMapping
     public ResponseEntity<String> create(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @Valid @RequestBody TransferRequest request) {
+            @Valid @RequestBody TransferRequest request,
+            @AuthenticationPrincipal Jwt caller) {
 
-        String canonicalBody = serialise(request);
+        // The caller is part of the fingerprint, so another client reusing this
+        // key is refused rather than served this client's stored response.
+        String canonicalBody = caller.getSubject() + "|" + serialise(request);
 
         IdempotentOutcome outcome = idempotency.execute(idempotencyKey, canonicalBody, () -> {
             TransferResponse response = payments.transfer(request);
@@ -70,9 +73,12 @@ public class TransferController {
     @PostMapping("/{id}/reversals")
     public ResponseEntity<String> reverse(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
-            @PathVariable UUID id) {
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt caller) {
 
-        IdempotentOutcome outcome = idempotency.execute(idempotencyKey, id.toString(), () -> {
+        String canonicalBody = caller.getSubject() + "|" + id;
+
+        IdempotentOutcome outcome = idempotency.execute(idempotencyKey, canonicalBody, () -> {
             TransferResponse response = payments.reverse(id);
             return new IdempotencyService.Work(201, serialise(response), response.id());
         });
@@ -114,7 +120,7 @@ public class TransferController {
             @Valid @RequestBody DecisionRequest decision,
             @AuthenticationPrincipal Jwt reviewer) {
 
-        String canonicalBody = id + "|" + serialise(decision);
+        String canonicalBody = reviewer.getSubject() + "|" + id + "|" + serialise(decision);
 
         IdempotentOutcome outcome = idempotency.execute(idempotencyKey, canonicalBody, () -> {
             // The reviewer comes from the token, never from the body, so nobody

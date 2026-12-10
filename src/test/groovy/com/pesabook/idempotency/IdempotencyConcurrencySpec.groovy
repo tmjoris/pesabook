@@ -63,16 +63,16 @@ class IdempotencyConcurrencySpec extends ContainerSpec {
         target
     }
 
-    private HttpEntity<String> request(String body, String key) {
-        def headers = authorised()
+    private HttpEntity<String> request(String body, String key, String client = 'spec-client') {
+        def headers = authorised(client)
         headers.set('Idempotency-Key', key)
         new HttpEntity<>(body, headers)
     }
 
-    private HttpHeaders authorised() {
+    private HttpHeaders authorised(String client = 'spec-client') {
         def headers = new HttpHeaders()
         headers.contentType = MediaType.APPLICATION_JSON
-        headers.setBearerAuth(tokens.issue('spec-client', Scopes.ALL))
+        headers.setBearerAuth(tokens.issue(client, Scopes.ALL))
         headers
     }
 
@@ -171,6 +171,26 @@ class IdempotencyConcurrencySpec extends ContainerSpec {
         conflict.body.contains('idempotency_key_reused')
 
         and: "and the larger amount never moved"
+        ledger.balanceOf(alice.id) == 49_000
+    }
+
+    def "another client reusing a key is refused, not handed the first client's answer"() {
+        given:
+        def alice = funded('alice', 50_000)
+        def bob = account('bob')
+        def key = 'shared-' + UUID.randomUUID()
+        def url = "http://localhost:${port}/v1/transfers"
+        def body = objectMapper.writeValueAsString(
+                new TransferRequest(alice.id, bob.id, 1_000, 'KES'))
+
+        when:
+        def first = rest.exchange(url, HttpMethod.POST, request(body, key, 'client-a'), String)
+        def second = rest.exchange(url, HttpMethod.POST, request(body, key, 'client-b'), String)
+
+        then:
+        first.statusCode.value() == 201
+        second.statusCode.value() == 422
+        !second.body.contains(alice.id.toString())
         ledger.balanceOf(alice.id) == 49_000
     }
 
