@@ -7,6 +7,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.security.oauth2.jwt.JwtException
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.web.server.ResponseStatusException
 import spock.lang.Specification
 
 import java.time.Instant
@@ -84,5 +85,17 @@ class TokenSpec extends Specification {
 
         then:
         thrown(IllegalStateException)
+    }
+
+    def "the sandbox token endpoint is a 404 unless switched on"() {
+        given:
+        def controller = new DemoTokenController(issuer, false)
+
+        when:
+        controller.issue(new DemoTokenController.TokenRequest('alice', [Scopes.READ] as Set))
+
+        then:
+        def e = thrown(ResponseStatusException)
+        e.statusCode.value() == 404
     }
 }

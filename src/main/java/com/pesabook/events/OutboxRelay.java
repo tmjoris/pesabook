@@ -1,10 +1,7 @@
 package com.pesabook.events;
 
-import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -29,34 +26,37 @@ import java.util.concurrent.TimeUnit;
  *
  * The record key is the transfer id, so every event for one transfer lands on
  * the same partition and is read in the order it happened.
+ *
+ * Off unless pesabook.outbox.relay.enabled is true, checked at runtime so one
+ * native image works with or without a broker.
  */
 @Configuration
 @EnableScheduling
-@ConditionalOnProperty(name = "pesabook.outbox.relay.enabled", havingValue = "true")
 public class OutboxRelay {
 
     private final OutboxRepository events;
     private final KafkaTemplate<String, String> kafka;
     private final String topic;
     private final int batchSize;
+    private final boolean enabled;
 
     public OutboxRelay(OutboxRepository events, KafkaTemplate<String, String> kafka,
                        @Value("${pesabook.outbox.topic}") String topic,
-                       @Value("${pesabook.outbox.relay.batch-size:100}") int batchSize) {
+                       @Value("${pesabook.outbox.relay.batch-size:100}") int batchSize,
+                       @Value("${pesabook.outbox.relay.enabled:false}") boolean enabled) {
         this.events = events;
         this.kafka = kafka;
         this.topic = topic;
         this.batchSize = batchSize;
-    }
-
-    @Bean
-    NewTopic transfersTopic() {
-        return new NewTopic(topic, 3, (short) 1);
+        this.enabled = enabled;
     }
 
     @Scheduled(fixedDelayString = "${pesabook.outbox.relay.interval-ms:500}")
     @Transactional
     public int publishBatch() throws Exception {
+        if (!enabled) {
+            return 0;
+        }
         List<OutboxEvent> batch = events.lockNextBatch(batchSize);
         List<CompletableFuture<SendResult<String, String>>> sent = new ArrayList<>(batch.size());
         for (OutboxEvent event : batch) {

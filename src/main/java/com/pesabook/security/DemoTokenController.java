@@ -5,12 +5,13 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Set;
@@ -18,11 +19,12 @@ import java.util.Set;
 /**
  * Hands out tokens to anyone, so the public sandbox can be tried with curl.
  *
- * Off unless pesabook.auth.demo-tokens is true. In a real deployment tokens
- * come from the identity provider and this endpoint does not exist.
+ * Answers 404 unless pesabook.auth.demo-tokens is true. In a real deployment
+ * tokens come from the identity provider. The switch is read at runtime rather
+ * than through a conditional bean, because a native image decides which beans
+ * exist when it is compiled, and one binary should serve every environment.
  */
 @RestController
-@ConditionalOnProperty(name = "pesabook.auth.demo-tokens", havingValue = "true")
 public class DemoTokenController {
 
     public record TokenRequest(
@@ -36,14 +38,20 @@ public class DemoTokenController {
     }
 
     private final TokenIssuer issuer;
+    private final boolean enabled;
 
-    public DemoTokenController(TokenIssuer issuer) {
+    public DemoTokenController(TokenIssuer issuer,
+                               @Value("${pesabook.auth.demo-tokens:false}") boolean enabled) {
         this.issuer = issuer;
+        this.enabled = enabled;
     }
 
     @PostMapping("/v1/demo/tokens")
     @ResponseStatus(HttpStatus.CREATED)
     public TokenResponse issue(@Valid @RequestBody TokenRequest request) {
+        if (!enabled) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
         if (!Scopes.ALL.containsAll(request.scopes())) {
             throw new IllegalArgumentException("scopes must be drawn from " + Scopes.ALL);
         }
