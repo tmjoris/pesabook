@@ -1,0 +1,4 @@
+[
+  { "name": "[Ljava.util.UUID;", "unsafeAllocated": true },
+  { "name": "[Ljava.lang.String;", "unsafeAllocated": true }
+]
