@@ -56,6 +56,9 @@ public class Transfer {
     @Column(name = "review_reason", length = 500)
     private String reviewReason;
 
+    @Column(name = "reviewed_by", length = 255)
+    private String reviewedBy;
+
     protected Transfer() {
     }
 
@@ -87,16 +90,18 @@ public class Transfer {
      * Named for the transition rather than exposing a status setter, so the
      * only ways a transfer can change state are the ones written here.
      */
-    void markReleased(String reason) {
+    void markReleased(String reason, String reviewer) {
         this.status = TransferStatus.POSTED;
         this.reviewedAt = Instant.now();
         this.reviewReason = reason;
+        this.reviewedBy = reviewer;
     }
 
-    void markRefused(String reason) {
+    void markRefused(String reason, String reviewer) {
         this.status = TransferStatus.REFUSED;
         this.reviewedAt = Instant.now();
         this.reviewReason = reason;
+        this.reviewedBy = reviewer;
     }
 
     public UUID getId() {
@@ -141,5 +146,9 @@ public class Transfer {
 
     public String getReviewReason() {
         return reviewReason;
+    }
+
+    public String getReviewedBy() {
+        return reviewedBy;
     }
 }

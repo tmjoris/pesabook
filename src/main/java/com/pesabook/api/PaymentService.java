@@ -96,10 +96,10 @@ public class PaymentService {
      * the money.
      */
     @Transactional
-    public TransferResponse decide(UUID transferId, DecisionRequest decision) {
+    public TransferResponse decide(UUID transferId, DecisionRequest decision, String reviewer) {
         Transfer resolved = decision.isApproval()
-                ? ledger.release(transferId, decision.reason())
-                : ledger.refuse(transferId, decision.reason());
+                ? ledger.release(transferId, decision.reason(), reviewer)
+                : ledger.refuse(transferId, decision.reason(), reviewer);
         return TransferResponse.of(resolved, null);
     }
 

@@ -238,7 +238,7 @@ public class LedgerService {
      * account can no longer cover.
      */
     @Transactional
-    public Transfer release(UUID transferId, String reason) {
+    public Transfer release(UUID transferId, String reason, String reviewer) {
         Transfer held = requireTransfer(transferId);
 
         if (!held.isAwaitingReview()) {
@@ -262,7 +262,7 @@ public class LedgerService {
         }
 
         entries.saveAll(pair);
-        held.markReleased(reason);
+        held.markReleased(reason, reviewer);
         return transfers.save(held);
     }
 
@@ -271,7 +271,7 @@ public class LedgerService {
      * and the attempt stays in the history with the reason attached.
      */
     @Transactional
-    public Transfer refuse(UUID transferId, String reason) {
+    public Transfer refuse(UUID transferId, String reason, String reviewer) {
         Transfer held = requireTransfer(transferId);
 
         if (!held.isAwaitingReview()) {
@@ -279,7 +279,7 @@ public class LedgerService {
                     + held.getStatus());
         }
 
-        held.markRefused(reason);
+        held.markRefused(reason, reviewer);
         return transfers.save(held);
     }
 

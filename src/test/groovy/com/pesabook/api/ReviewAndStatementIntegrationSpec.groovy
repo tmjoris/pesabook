@@ -122,10 +122,12 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
 
         when:
         def released = payments.decide(held.id(),
-                new DecisionRequest('APPROVE', 'checked with the sender by phone'))
+                new DecisionRequest('APPROVE', 'checked with the sender by phone'), 'reviewer-1')
 
         then:
         released.status() == TransferStatus.POSTED.name()
+        released.reviewedBy() == 'reviewer-1'
+        released.reviewReason() == 'checked with the sender by phone'
         ledger.balanceOf(bob.id) == 1_000_000
         ledger.balanceOf(alice.id) == 4_000_000
         ledger.entriesFor(held.id()).size() == 2
@@ -140,10 +142,11 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
 
         when:
         def refused = payments.decide(held.id(),
-                new DecisionRequest('REFUSE', 'sender did not recognise the recipient'))
+                new DecisionRequest('REFUSE', 'sender did not recognise the recipient'), 'reviewer-1')
 
         then:
         refused.status() == TransferStatus.REFUSED.name()
+        refused.reviewedBy() == 'reviewer-1'
         ledger.entriesFor(held.id()).isEmpty()
         ledger.balanceOf(alice.id) == 5_000_000
         ledger.balanceOf(bob.id) == 0
@@ -166,7 +169,7 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         ledger.balanceOf(alice.id) == 500_000
 
         when: "a reviewer approves it later"
-        payments.decide(held.id(), new DecisionRequest('APPROVE', 'looks fine'))
+        payments.decide(held.id(), new DecisionRequest('APPROVE', 'looks fine'), 'reviewer-1')
 
         then: "trusting the check from when the hold was placed would overdraw the account"
         def e = thrown(LedgerException)
@@ -182,10 +185,10 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         def alice = funded('alice', 5_000_000)
         def bob = account('bob')
         def held = payments.transfer(heldTransfer(alice, bob))
-        payments.decide(held.id(), new DecisionRequest('REFUSE', 'first verdict'))
+        payments.decide(held.id(), new DecisionRequest('REFUSE', 'first verdict'), 'reviewer-1')
 
         when:
-        payments.decide(held.id(), new DecisionRequest('APPROVE', 'second thoughts'))
+        payments.decide(held.id(), new DecisionRequest('APPROVE', 'second thoughts'), 'reviewer-1')
 
         then:
         thrown(LedgerException)
@@ -198,7 +201,7 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         def posted = payments.transfer(new TransferRequest(alice.id, bob.id, 1_000, 'KES'))
 
         when:
-        payments.decide(posted.id(), new DecisionRequest('REFUSE', 'changed my mind'))
+        payments.decide(posted.id(), new DecisionRequest('REFUSE', 'changed my mind'), 'reviewer-1')
 
         then: "reversal is the way to undo something that already happened"
         thrown(LedgerException)
@@ -211,7 +214,7 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         def held = payments.transfer(heldTransfer(alice, bob))
 
         when:
-        payments.decide(held.id(), new DecisionRequest('APPROVE', 'confirmed by phone'))
+        payments.decide(held.id(), new DecisionRequest('APPROVE', 'confirmed by phone'), 'reviewer-1')
         def stored = ledger.requireTransfer(held.id())
 
         then: "who decided what and why is the point of keeping a review trail"
@@ -224,7 +227,7 @@ class ReviewAndStatementIntegrationSpec extends ContainerSpec {
         def alice = funded('alice', 5_000_000)
         def bob = account('bob')
         def held = payments.transfer(heldTransfer(alice, bob))
-        payments.decide(held.id(), new DecisionRequest('APPROVE', 'fine'))
+        payments.decide(held.id(), new DecisionRequest('APPROVE', 'fine'), 'reviewer-1')
 
         when:
         payments.reverse(held.id())

@@ -10,6 +10,8 @@ import com.pesabook.idempotency.IdempotentOutcome;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -109,12 +111,15 @@ public class TransferController {
     public ResponseEntity<String> decide(
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @PathVariable UUID id,
-            @Valid @RequestBody DecisionRequest decision) {
+            @Valid @RequestBody DecisionRequest decision,
+            @AuthenticationPrincipal Jwt reviewer) {
 
         String canonicalBody = id + "|" + serialise(decision);
 
         IdempotentOutcome outcome = idempotency.execute(idempotencyKey, canonicalBody, () -> {
-            TransferResponse response = payments.decide(id, decision);
+            // The reviewer comes from the token, never from the body, so nobody
+            // can record a decision in someone else's name.
+            TransferResponse response = payments.decide(id, decision, reviewer.getSubject());
             return new IdempotencyService.Work(200, serialise(response), response.id());
         });
 

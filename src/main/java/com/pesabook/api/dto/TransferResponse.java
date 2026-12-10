@@ -17,7 +17,10 @@ public record TransferResponse(UUID id,
                                String riskDecision,
                                List<RiskSignal> riskSignals,
                                UUID reverses,
-                               Instant createdAt) {
+                               Instant createdAt,
+                               String reviewedBy,
+                               Instant reviewedAt,
+                               String reviewReason) {
 
     public static TransferResponse of(Transfer transfer, RiskAssessment assessment) {
         return new TransferResponse(
@@ -30,6 +33,9 @@ public record TransferResponse(UUID id,
                 transfer.getRiskDecision().name(),
                 assessment == null ? List.of() : assessment.significantSignals(),
                 transfer.getReverses(),
-                transfer.getCreatedAt());
+                transfer.getCreatedAt(),
+                transfer.getReviewedBy(),
+                transfer.getReviewedAt(),
+                transfer.getReviewReason());
     }
 }
