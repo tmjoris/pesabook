@@ -72,3 +72,50 @@ jobs:
       - name: Service logs
         if: failure()
         run: docker compose logs pesabook
+
+  native:
+    name: Native image, walkthrough and cold start
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '21'
+          distribution: 'graalvm-community'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compile the native executable
+        run: ./gradlew nativeCompile --no-daemon
+
+      - name: Build the native image
+        run: docker build -f Dockerfile.native -t pesabook-native .
+
+      - name: Start the stack on the native image
+        run: PESABOOK_IMAGE=pesabook-native docker compose up -d --no-build --wait
+
+      - name: Run the walkthrough
+        run: scripts/smoke.sh
+
+      # The deployed instance has 0.15 of a CPU and 512 MB, so start a second
+      # copy with exactly that and report how long it takes.
+      - name: Cold start at the deployed instance's size
+        run: |
+          network=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{end}}' $(docker compose ps -q postgres))
+          docker run -d --name cold --network "$network" --cpus 0.15 --memory 512m \
+            -e DATABASE_URL=jdbc:postgresql://postgres:5432/pesabook \
+            -e DATABASE_USER=pesabook -e DATABASE_PASSWORD=pesabook -e REDIS_HOST=redis \
+            pesabook-native
+          for i in $(seq 1 60); do docker logs cold 2>&1 | grep -q 'Started PesabookApplication' && break; sleep 1; done
+          docker logs cold 2>&1 | grep 'Started PesabookApplication'
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs pesabook

@@ -4,6 +4,7 @@ plugins {
     id 'org.springframework.boot' version '3.3.4'
     id 'io.spring.dependency-management' version '1.1.6'
     id 'jacoco'
+    id 'org.graalvm.buildtools.native' version '0.10.3'
 }
 
 group = 'com.pesabook'
@@ -70,6 +71,19 @@ tasks.register('unitTest', Test) {
     testLogging {
         events 'passed', 'skipped', 'failed'
         exceptionFormat 'full'
+    }
+}
+
+// A native executable starts in well under a second where the JVM needs over a
+// minute on the deployed instance's fraction of a CPU. Built by CI, not locally.
+graalvmNative {
+    toolchainDetection = false
+    binaries {
+        main {
+            imageName = 'pesabook'
+            // Runs on any x86-64 host rather than only the build machine's CPU.
+            buildArgs.add('-march=compatibility')
+        }
     }
 }
 

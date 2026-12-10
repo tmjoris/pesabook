@@ -1,0 +1,12 @@
+# Packages the native executable that CI builds with ./gradlew nativeCompile.
+# No JVM in the image: the binary is the whole application.
+FROM debian:12-slim
+
+RUN groupadd --system pesabook && useradd --system --gid pesabook pesabook
+COPY build/native/nativeCompile/pesabook /app/pesabook
+
+USER pesabook
+EXPOSE 8080
+
+# Cap the heap well inside the 512 MB the free instance has.
+ENTRYPOINT ["/app/pesabook", "-Xmx256m"]

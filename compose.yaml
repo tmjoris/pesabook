@@ -49,6 +49,8 @@ services:
 
   pesabook:
     build: .
+    # CI sets PESABOOK_IMAGE to run the walkthrough against the native image.
+    image: ${PESABOOK_IMAGE:-pesabook}
     depends_on:
       postgres:
         condition: service_healthy
