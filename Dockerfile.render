@@ -1,0 +1,7 @@
+# What Render builds. The native executable needs several gigabytes of memory
+# to compile, so CI compiles it and publishes the image for every commit on
+# main; this only pulls that commit's image. Render passes RENDER_GIT_COMMIT
+# as a build argument, and deploys only after CI has passed, so the image for
+# the commit always exists by the time this runs.
+ARG RENDER_GIT_COMMIT=main
+FROM ghcr.io/tmjoris/pesabook:${RENDER_GIT_COMMIT}

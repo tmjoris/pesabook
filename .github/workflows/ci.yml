@@ -77,6 +77,9 @@ jobs:
     name: Native image, walkthrough and cold start
     runs-on: ubuntu-latest
     needs: test
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Check out the repository
@@ -119,3 +122,21 @@ jobs:
       - name: Service logs
         if: failure()
         run: docker compose logs pesabook
+
+      # Render deploys this image rather than compiling, so it is published for
+      # every commit on main, tagged with the commit and with main.
+      - name: Log in to the GitHub container registry
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the native image
+        if: github.ref == 'refs/heads/main'
+        run: |
+          for tag in ${{ github.sha }} main; do
+            docker tag pesabook-native ghcr.io/tmjoris/pesabook:$tag
+            docker push ghcr.io/tmjoris/pesabook:$tag
+          done

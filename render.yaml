@@ -10,7 +10,9 @@ services:
     name: pesabook
     runtime: docker
     plan: free
-    dockerfilePath: ./Dockerfile
+    # CI compiles the native image; Render only pulls it. See Dockerfile.render.
+    dockerfilePath: ./Dockerfile.render
+    autoDeployTrigger: checksPass
     healthCheckPath: /actuator/health
     envVars:
       # Set manually rather than linked, so no credential lands in version
