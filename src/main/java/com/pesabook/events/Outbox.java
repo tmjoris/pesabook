@@ -2,11 +2,17 @@ package com.pesabook.events;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.pesabook.api.ApiError;
+import com.pesabook.api.dto.TransferResponse;
 import com.pesabook.ledger.Transfer;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+// Serialised by hand rather than returned from a controller, so a native image
+// would otherwise not know to keep their accessors.
+@RegisterReflectionForBinding({TransferEvent.class, TransferResponse.class, ApiError.class})
 @Component
 public class Outbox {
 
