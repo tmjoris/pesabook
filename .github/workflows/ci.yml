@@ -115,9 +115,12 @@ jobs:
           docker run -d --name cold --network "$network" --cpus 0.15 --memory 512m \
             -e DATABASE_URL=jdbc:postgresql://postgres:5432/pesabook \
             -e DATABASE_USER=pesabook -e DATABASE_PASSWORD=pesabook -e REDIS_HOST=redis \
-            pesabook-native
+            -e STARTUP_TIMING=1 pesabook-native
           for i in $(seq 1 60); do docker logs cold 2>&1 | grep -q 'Started PesabookApplication' && break; sleep 1; done
           docker logs cold 2>&1 | grep 'Started PesabookApplication'
+          sleep 2
+          # Where the time went, slowest steps first, with each line's timestamp.
+          docker logs cold 2>&1 | grep -E 'startup [0-9]+ ms|INFO' | cut -c12-23,90- | head -80
 
       - name: Service logs
         if: failure()

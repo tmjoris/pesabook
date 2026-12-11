@@ -6,6 +6,9 @@ import org.springframework.aot.hint.MemberCategory;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.boot.context.metrics.buffering.BufferingApplicationStartup;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.ImportRuntimeHints;
 
 @SpringBootApplication
@@ -25,6 +28,12 @@ public class PesabookApplication {
     }
 
     public static void main(String[] args) {
-        SpringApplication.run(PesabookApplication.class, args);
+        SpringApplication app = new SpringApplication(PesabookApplication.class);
+        if (System.getenv("STARTUP_TIMING") != null) {
+            BufferingApplicationStartup startup = new BufferingApplicationStartup(10_000);
+            app.setApplicationStartup(startup);
+            app.addListeners((ApplicationListener<ApplicationReadyEvent>) e -> StartupReport.log(startup));
+        }
+        app.run(args);
     }
 }
