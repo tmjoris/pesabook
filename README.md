@@ -311,8 +311,8 @@ scopes they ask for. A real deployment turns it off and takes tokens from its
 identity provider.
 
 Two things to know before you click. The free instance sleeps after fifteen
-minutes, so the first request takes about a minute and a half while the
-container starts on a fraction of a CPU, and the database wakes alongside it. A request that appears to hang is
+minutes, so the first request waits while the container comes back, usually
+ten to twenty seconds, and the database wakes alongside it. A request that appears to hang is
 almost always this. Second, the data is public and anyone can write to it, so
 treat it as a sandbox rather than evidence of anything.
 
@@ -383,6 +383,22 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
 `scripts/smoke.sh` runs the same walkthrough against the compose stack and
 checks every answer, including a 429 from the rate limiter and the events on
 Kafka. CI runs it on every push.
+
+## Deployment
+
+The deployed service is a GraalVM native executable rather than a JVM. On the
+free instance's 0.15 of a CPU the JVM needed over four minutes to start, and
+still about eighty seconds with class data sharing and the JIT held to its
+first tier. The native executable starts in about six seconds there, measured
+in CI by starting it with exactly that CPU and memory.
+
+Compiling it needs several gigabytes of memory, more than the host's build
+machines offer, so CI compiles it, runs the same walkthrough against it, and
+publishes `ghcr.io/tmjoris/pesabook:<commit>`. Render waits for CI to pass and
+then builds `Dockerfile.render`, which is one line pulling that commit's image.
+Settings that used to be conditional beans (the sandbox token endpoint, the
+Kafka relay) are read at runtime instead, because a native image fixes which
+beans exist when it is compiled and one binary has to serve every environment.
 
 ## Tests
 
